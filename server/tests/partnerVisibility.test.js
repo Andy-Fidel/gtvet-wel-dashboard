@@ -61,3 +61,22 @@ test('institution users may access nationally approved partners while unrelated 
     ] });
   }
 });
+
+test('partner account creation looks up the partner in the caller’s authorized region', async t => {
+  const calls = [];
+  t.mock.method(IndustryPartner, 'findOne', async filter => {
+    calls.push(filter);
+    return null;
+  });
+  const handler = router.stack.find(layer => layer.route?.path === '/industry-partners/:id/create-account' && layer.route.methods.post).route.stack.at(-1).handle;
+  const response = () => ({ status(code) { this.code = code; return this; }, json() {} });
+  const id = '507f1f77bcf86cd799439011';
+  for (const user of [{ role: 'RegionalAdmin', region: 'Ashanti' }, { role: 'SuperAdmin' }]) {
+    const res = response();
+    await handler({ user, params: { id } }, res);
+    assert.equal(res.code, 404);
+  }
+  assert.equal(calls[0]._id, id);
+  assert.deepEqual(calls[0].region, partnerRegionMatch('Ashanti'));
+  assert.deepEqual(calls[1], { _id: id });
+});

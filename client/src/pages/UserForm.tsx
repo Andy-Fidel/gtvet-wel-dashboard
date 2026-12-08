@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useCallback, useState, useEffect } from "react"
-import { Loader2 } from "lucide-react"
+import { Eye, EyeOff, Loader2 } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -146,6 +146,8 @@ const getManageableRoles = (actorRole?: string) => {
 
 export function UserForm({ onSuccess, initialData }: UserFormProps) {
   const [loading, setLoading] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const isCreatingUser = !initialData?._id
   const [institutions, setInstitutions] = useState<{name: string, region: string}[]>([])
   const [partners, setPartners] = useState<{_id: string, name: string, region?: string, location?: string}[]>([])
   const [partnerSearch, setPartnerSearch] = useState('')
@@ -474,7 +476,29 @@ export function UserForm({ onSuccess, initialData }: UserFormProps) {
               <FormLabel className="text-sm font-semibold text-gray-900">
                 {initialData?._id ? "Change Password (optional)" : "Password (Optional - auto-generated if blank)"}
               </FormLabel>
-              <FormControl><Input placeholder="••••••••" type="password" {...field} /></FormControl>
+              <div className="relative">
+                <FormControl>
+                  <Input
+                    placeholder="••••••••"
+                    type={isCreatingUser && showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    className={isCreatingUser ? "pr-14" : undefined}
+                    {...field}
+                  />
+                </FormControl>
+                {isCreatingUser && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-0.5 top-1/2 h-11 w-11 -translate-y-1/2 rounded-lg text-slate-600"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword(current => !current)}
+                  >
+                    {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                  </Button>
+                )}
+              </div>
               <FormMessage />
             </FormItem>
         )} />

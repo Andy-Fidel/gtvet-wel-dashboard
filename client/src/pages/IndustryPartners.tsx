@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
@@ -14,19 +14,22 @@ import { toast } from "@/lib/toast"
 import { IndustryPartnerForm } from "./IndustryPartnerForm"
 import { PartnerChangeForm, PartnerChangeQueue, PartnerRelationship } from '@/components/PartnerChanges'
 import { PartnerSlotAllocations } from '@/components/PartnerSlotAllocations'
+import { RegionalPartnerCard } from '@/components/RegionalPartnerCard'
 import { SearchPartnerDialog } from "@/components/SearchPartnerDialog"
 import type { IndustryPartner as SharedIndustryPartner } from "@/types/models"
 
 export type IndustryPartner = SharedIndustryPartner & {
   mouDocumentUrl?: string;
+  tradeArea?: string;
 }
 
 export default function IndustryPartners() {
   const { user } = useAuth()
-  return <IndustryPartnerDirectory key={`${user?._id}:${user?.institution}:${user?.role}`} />
+  return <IndustryPartnerDirectory key={`${user?._id}:${user?.institution}:${user?.role}:${user?.region}`} />
 }
 
 function IndustryPartnerDirectory() {
+  const { authFetch, user } = useAuth()
   const [partners, setPartners] = useState<IndustryPartner[]>([])
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
@@ -37,12 +40,16 @@ function IndustryPartnerDirectory() {
   const [allocationPartner, setAllocationPartner] = useState<IndustryPartner | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(24)
+  const [pageSize, setPageSize] = useState(() => user?.role === 'RegionalAdmin' ? 12 : 24)
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [loadError, setLoadError] = useState(false)
-  const { authFetch, user } = useAuth()
   const institutionDirectory = ['Admin', 'Manager', 'Staff'].includes(user?.role || '')
+  const regionalDirectory = user?.role === 'RegionalAdmin'
+  const [approval, setApproval] = useState('')
+  const accountRequests = useRef(new Set<string>())
+  const [accountPending, setAccountPending] = useState<string[]>([])
+  const [accountsCreated, setAccountsCreated] = useState<string[]>([])
   const [tab, setTab] = useState('browse')
   const [region, setRegion] = useState<string | null>(null)
   const [institutionRegion, setInstitutionRegion] = useState(user?.region || '')
@@ -58,10 +65,15 @@ function IndustryPartnerDirectory() {
     const timer = setTimeout(() => { setSearchQuery(search.trim()); setPage(1) }, 300)
     return () => clearTimeout(timer)
   }, [search])
+  const openPartnerForm = (partner: IndustryPartner) => {
+    setEditingPartner(partner)
+    setOpen(true)
+  }
   const isApprovedPartner = (partner: IndustryPartner) => !partner.approvalStatus || partner.approvalStatus === 'Approved'
 
   useEffect(() => {
-    let cancelled = false
+    if (regionalDirectory && tab !== 'browse') return
+    const controller = new AbortController()
     const fetchPartners = async () => {
       setLoading(true)
       setLoadError(false)
@@ -79,10 +91,14 @@ function IndustryPartnerDirectory() {
             if (searchQuery) params.set('q', searchQuery)
           }
         }
-        const res = await authFetch(`/api/industry-partners?${params}`)
+        if (regionalDirectory) {
+          if (searchQuery) params.set('q', searchQuery)
+          if (approval) params.set('approvalStatus', approval)
+        }
+        const res = await authFetch(`/api/industry-partners?${params}`, { signal: controller.signal })
         if (!res.ok) throw new Error("Failed to fetch")
         const data = await res.json()
-        if (cancelled) return
+        if (controller.signal.aborted) return
         if (!Array.isArray(data.items)) throw new Error('Invalid partner response')
         if (page > Math.max(data.totalPages, 1)) {
           setPage(Math.max(data.totalPages, 1))
@@ -94,18 +110,18 @@ function IndustryPartnerDirectory() {
         if (typeof data.institutionRegion === 'string') setInstitutionRegion(data.institutionRegion)
         if (Array.isArray(data.sectors)) setDirectorySectors(data.sectors.filter((value: unknown): value is string => typeof value === 'string'))
       } catch (err) {
-        if (cancelled) return
+        if (controller.signal.aborted) return
         setLoadError(true)
         setPartners([])
         console.error("Error fetching partners:", err)
-        toast.error("Failed to load industry partners")
+        if (!regionalDirectory) toast.error("Failed to load industry partners")
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     }
     fetchPartners()
-    return () => { cancelled = true }
-  }, [refreshKey, authFetch, user?.role, user?.institution, user?.region, page, pageSize, institutionDirectory, tab, region, sector, availableOnly, searchQuery])
+    return () => controller.abort()
+  }, [refreshKey, authFetch, user?.role, user?.institution, user?.region, page, pageSize, institutionDirectory, regionalDirectory, tab, region, sector, availableOnly, searchQuery, approval])
 
   const handleSuccess = () => {
     setOpen(false)
@@ -135,33 +151,40 @@ function IndustryPartnerDirectory() {
         toast.error("Partner missing contact email", { description: "An email is required to create a portal account." })
         return;
     }
+    if (accountRequests.current.has(id)) return
+    accountRequests.current.add(id)
+    setAccountPending(current => [...current, id])
     try {
-      toast.info("Creating account...")
+      if (!regionalDirectory) toast.info("Creating account...")
       const res = await authFetch(`/api/industry-partners/${id}/create-account`, { method: 'POST' })
       const data = await res.json()
       if (!res.ok) throw new Error(data.message || "Failed to create account")
 
+      setAccountsCreated(current => [...current, id])
       toast.success("Account created", {
         description: "A secure setup link has been issued to the partner email address.",
         duration: 10000,
       })
     } catch (err) {
       const e = err as Error;
-      toast.error("Error", { description: e.message })
+      toast.error("Unable to create portal account", { description: e.message })
+    } finally {
+      accountRequests.current.delete(id)
+      setAccountPending(current => current.filter(partnerId => partnerId !== id))
     }
   }
 
   return (
-    <Tabs value={tab} onValueChange={value => { setTab(value); setPage(1) }} className={institutionDirectory ? 'mx-auto w-full max-w-6xl space-y-6 pb-10' : 'flex-1 space-y-8 p-4 sm:p-8 flex flex-col items-center max-w-7xl mx-auto w-full'}>
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <Tabs value={tab} onValueChange={value => { setTab(value); setPage(1) }} className={regionalDirectory ? 'mx-auto w-full min-w-0 max-w-7xl space-y-5 pb-10' : institutionDirectory ? 'mx-auto w-full max-w-6xl space-y-6 pb-10' : 'flex-1 space-y-8 p-4 sm:p-8 flex flex-col items-center max-w-7xl mx-auto w-full'}>
+      <header className={`flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between ${regionalDirectory ? 'rounded-3xl border border-slate-200 bg-white p-4 sm:p-6' : ''}`}>
         <div>
-          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-blue-700"><Building2 aria-hidden="true" className="h-5 w-5" /> {institutionDirectory ? 'Institution placement partners' : 'Placement partners'}</div>
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-blue-700"><Building2 aria-hidden="true" className="h-5 w-5" /> {institutionDirectory ? 'Institution placement partners' : regionalDirectory ? (user?.region || 'Assigned region') : 'Placement partners'}</div>
           <h1 className="text-3xl font-black tracking-tight text-slate-950">Industry Partners</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-600">{institutionDirectory ? 'Find approved partners for your learners anywhere in Ghana.' : 'Manage companies providing placement opportunities.'}</p>
+          <p className="mt-2 max-w-2xl text-sm text-slate-600">{institutionDirectory ? 'Find approved partners for your learners anywhere in Ghana.' : regionalDirectory ? 'Find partners in your region, check HQ approval, and follow up on changes.' : 'Manage companies providing placement opportunities.'}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={loading} onClick={() => setRefreshKey(value => value + 1)}><RefreshCw aria-hidden="true" className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />{loading ? 'Refreshing…' : 'Refresh partners'}</Button>
-          {['SuperAdmin', 'RegionalAdmin', 'Admin', 'Manager'].includes(user?.role || '') && <Button data-help-id="industry-partners-add" onClick={() => { setEditingPartner(null); setSearchOpen(true); }} className="bg-[#FFB800] text-slate-950 hover:bg-[#E6A600]"><Plus aria-hidden="true" className="mr-2 h-4 w-4" /> Add Partner</Button>}
+          {(!regionalDirectory || tab === 'browse') && <Button variant="outline" disabled={loading} onClick={() => setRefreshKey(value => value + 1)}><RefreshCw aria-hidden="true" className={`mr-2 h-4 w-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />{loading ? 'Refreshing…' : 'Refresh partners'}</Button>}
+          {['SuperAdmin', 'RegionalAdmin', 'Admin', 'Manager'].includes(user?.role || '') && <Button data-help-id="industry-partners-add" onClick={() => { setEditingPartner(null); if (regionalDirectory) setTab('browse'); setSearchOpen(true); }} className="bg-[#FFB800] text-slate-950 hover:bg-[#E6A600]"><Plus aria-hidden="true" className="mr-2 h-4 w-4" /> Add Partner</Button>}
         </div>
       </header>
 
@@ -189,7 +212,14 @@ function IndustryPartnerDirectory() {
       </Card>}
 
       {institutionDirectory && <TabsList className="h-auto max-w-full flex-wrap justify-start rounded-xl bg-slate-100 dark:bg-slate-800 p-1"><TabsTrigger value="browse">Browse partners</TabsTrigger><TabsTrigger value="submissions">My submissions &amp; changes</TabsTrigger></TabsList>}
-      <TabsContent value={tab} className="w-full space-y-6">
+      {regionalDirectory && <TabsList aria-label="Regional industry partner sections" className="h-auto max-w-full flex-wrap justify-start rounded-xl bg-slate-100 p-1">
+        <TabsTrigger value="browse">Partner directory</TabsTrigger>
+        <TabsTrigger value="changes">Change requests</TabsTrigger>
+      </TabsList>}
+      {regionalDirectory && <TabsContent value="changes" className="w-full">
+        <PartnerChangeQueue onChange={() => setRefreshKey(key => key + 1)} />
+      </TabsContent>}
+      <TabsContent value={regionalDirectory ? 'browse' : tab} className="w-full space-y-6">
       {institutionDirectory && tab === 'browse' && <section aria-label="Partner directory filters" className="w-full rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 shadow-sm">
         <div className="flex flex-wrap items-end gap-4">
           <label className="min-w-0 basis-full sm:basis-0 sm:min-w-64 flex-1 text-sm font-bold">Browse by region<select className="mt-2 block w-full rounded-lg border border-gray-300 bg-white p-3 font-medium" value={selectedRegion || 'all'} onChange={event => { setRegion(event.target.value); setPage(1) }}>
@@ -205,7 +235,23 @@ function IndustryPartnerDirectory() {
         </div>
         <p className="text-xs text-gray-500">Availability is for today. Capacity and permissions are checked again for the placement dates you choose.</p>
       </section>}
-      {(!institutionDirectory || tab === 'submissions') && ['Admin', 'Manager', 'Staff', 'SuperAdmin', 'RegionalAdmin'].includes(user?.role || '') && <PartnerChangeQueue onChange={() => setRefreshKey(key => key + 1)} />}
+      {regionalDirectory && <section aria-label="Regional partner filters" className="grid items-end gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:p-5">
+        <div className="min-w-0 space-y-2">
+          <label htmlFor="regional-partner-search" className="block text-sm font-semibold text-slate-800">Search partners</label>
+          <Input id="regional-partner-search" type="search" value={search} maxLength={160} placeholder="Name, sector, town or contact" onChange={event => setSearch(event.target.value)} />
+        </div>
+        <label className="min-w-0 space-y-2 text-sm font-semibold text-slate-800">
+          <span className="block">HQ approval</span>
+          <select value={approval} className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600" onChange={event => { setApproval(event.target.value); setPage(1) }}>
+            <option value="">All approval states</option>
+            <option value="Approved">Approved</option>
+            <option value="PendingHQApproval">Pending HQ</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+        </label>
+        {(search || approval) && <Button variant="outline" className="min-h-11" onClick={() => { setSearch(''); setSearchQuery(''); setApproval(''); setPage(1) }}>Clear filters</Button>}
+      </section>}
+      {!regionalDirectory && (!institutionDirectory || tab === 'submissions') && ['Admin', 'Manager', 'Staff', 'SuperAdmin', 'RegionalAdmin'].includes(user?.role || '') && <PartnerChangeQueue onChange={() => setRefreshKey(key => key + 1)} />}
       {institutionDirectory && <h3 className="w-full text-lg font-bold">{tab === 'submissions' ? 'Your institution’s submissions' : selectedRegion && selectedRegion !== 'all' ? `Partners in ${selectedRegion}` : 'Partners across Ghana'}{!loading && !loadError && <span className="ml-3 text-sm font-normal text-gray-500">{total} {tab === 'browse' ? 'approved ' : ''}partner{total === 1 ? '' : 's'}</span>}</h3>}
       <Dialog open={!!placementPartner} onOpenChange={value => { if (!value) setPlacementPartner(null) }}><DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>Placement with {placementPartner?.name}</DialogTitle><DialogDescription>Select learners and placement dates. Existing approval and capacity checks apply.</DialogDescription></DialogHeader>{placementPartner && <UnifiedPlacementForm initialData={{ partner: placementPartner._id }} onSuccess={() => { setPlacementPartner(null); setRefreshKey(key => key + 1) }} />}</DialogContent></Dialog>
       <Dialog open={!!detailsPartner} onOpenChange={value => { if (!value) setDetailsPartner(null) }}><DialogContent className="max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>{detailsPartner?.name}</DialogTitle><DialogDescription>Partner contact and workplace information</DialogDescription></DialogHeader>{detailsPartner && <div className="space-y-4 text-sm">
@@ -245,6 +291,7 @@ function IndustryPartnerDirectory() {
         </DialogContent>
       </Dialog>
 
+      {regionalDirectory && <h2 className="text-lg font-bold text-slate-950">Partners in {user?.region || 'your region'}</h2>}
       {loading ? (
         <div aria-label="Loading partners" className="grid gap-4 md:grid-cols-2">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-72 rounded-3xl" />)}</div>
       ) : loadError ? (
@@ -256,7 +303,21 @@ function IndustryPartnerDirectory() {
         <div className="w-full rounded-3xl border border-dashed border-slate-200 bg-white p-8 text-center sm:p-12">
           <Building2 className="h-16 w-16 text-gray-300 mx-auto mb-4" />
           <h3 className="text-xl font-black text-gray-500 tracking-tight">No partners found</h3>
-          <p className="text-gray-400 mt-2 font-medium">{institutionDirectory ? tab === 'browse' ? 'Try another region or clear your search and filters.' : 'Your institution’s partner submissions will appear here.' : 'Add some industry partners to get started.'}</p>
+          <p className="text-gray-400 mt-2 font-medium">{institutionDirectory ? tab === 'browse' ? 'Try another region or clear your search and filters.' : 'Your institution’s partner submissions will appear here.' : regionalDirectory && (searchQuery || approval) ? 'Try another search or clear your filters.' : 'Add some industry partners to get started.'}</p>
+        </div>
+      ) : regionalDirectory ? (
+        <div data-help-id="industry-partners-grid" className="grid min-w-0 gap-4 lg:grid-cols-2">
+          {partners.map(partner => (
+            <RegionalPartnerCard
+              key={partner._id}
+              partner={partner}
+              accountPending={accountPending.includes(partner._id)}
+              accountCreated={accountsCreated.includes(partner._id)}
+              onCreateAccount={() => void handleCreateAccount(partner._id, partner.contactEmail)}
+              onRequestChange={() => setChangePartner(partner)}
+              onEdit={() => openPartnerForm(partner)}
+            />
+          ))}
         </div>
       ) : (
         <div data-help-id="industry-partners-grid" className={institutionDirectory ? 'grid w-full gap-4 md:grid-cols-2' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full'}>

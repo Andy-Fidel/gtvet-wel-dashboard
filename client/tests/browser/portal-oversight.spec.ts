@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import releases from '../../src/data/releases.json' with { type: 'json' }
+import type { AdminOverviewStats } from '../../src/types/dashboard'
+import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
 
 const overview = {
@@ -20,7 +22,7 @@ const overview = {
 }
 const panels = ['Academic Lifecycle', 'Cohort Comparison', 'Learner Risk & Progress', 'Attendance Compliance', 'Monitoring Quality & GPS', 'Assessment Outcomes', 'Employer Evaluation Outcomes']
 
-async function setup(page: Page, role: string, empty = false) {
+async function setup(page: Page, role: string, empty = false, governance: AdminOverviewStats['userGovernance'] = overview.userGovernance) {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(latest => {
@@ -32,7 +34,7 @@ async function setup(page: Page, role: string, empty = false) {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/auth/me') return route.fulfill({ json: { _id: 'oversight-qa', role, name: 'QA Oversight', email: 'qa@example.test', institution: '', region: 'Ashanti', hqScopeType: 'Region', status: 'Active' } })
     if (path === '/api/auth/csrf') return route.fulfill({ json: { csrfToken: 'qa' } })
-    if (path === '/api/admin/overview') return route.fulfill({ json: { ...overview, ...(empty ? { reportPipeline: [], intakeCohorts: [] } : {}) } })
+    if (path === '/api/admin/overview') return route.fulfill({ json: { ...overview, userGovernance: governance, ...(empty ? { reportPipeline: [], intakeCohorts: [] } : {}) } })
     if (path === '/api/learners/progress/bulk') return route.fulfill({ json: { learners: [], total: 0, totalPages: 0, stats: overview.learnerProgressSummary } })
     if (path === '/api/notifications') return route.fulfill({ json: { items: [], unreadCount: 0 } })
     if (path === '/api/semester-reports') return route.fulfill({ json: { items: [], total: 0, totalPages: 0 } })
@@ -152,4 +154,30 @@ test('attention list shows readable reasons and cohort actions preserve current 
   await expect(table.getByRole('row').filter({ hasText: '2026/2027' })).toContainText('10')
   await expect(page.getByRole('button', { name: 'Manage', exact: true })).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test('regional governance prioritizes exceptions and links to the right institution', async ({ page }) => {
+  const institution = 'Kumasi Tech. Inst. & Annex'
+  await setup(page, 'RegionalAdmin', false, {
+    inactiveUsers: 2, pendingPasswordResets: 1,
+    roleBreakdown: [{ role: 'RegionalAdmin', count: 1 }, { role: 'Staff', count: 20 }],
+    institutionsWithoutActiveAdmins: ['QA One', 'QA Two', 'QA Three', institution].map((name, i) => ({ _id: String(i), name, region: 'Ashanti', code: `QA-${i}` })),
+    privilegedUserAnomalies: [{ institution: 'QA Five', adminCount: 2, managerCount: 1, privilegedCount: 3, activePrivilegedCount: 3, reasons: ['Multiple admins assigned'] }],
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const card = page.getByRole('region', { name: 'Regional User Governance', exact: true })
+  await expect(card.getByRole('link', { name: 'Inactive accounts 2' })).toHaveAttribute('href', '/users?status=Inactive')
+  await expect(card.getByRole('link', { name: 'Password setup pending 1' })).toHaveAttribute('href', '/users?governance=password-reset-pending')
+  await expect(card.getByRole('link', { name: 'Review privileged access at QA Five' })).toHaveAttribute('href', '/users?institution=QA+Five&governance=privileged-anomalies')
+  await expect(card.getByText('Multiple admins assigned')).toBeVisible()
+  await expect(card.getByText('Regional Admin', { exact: true })).toBeVisible()
+  const review = card.getByRole('link', { name: `Review users at ${institution}` })
+  await expect(review).toBeHidden()
+  await card.locator('summary').filter({ hasText: 'Show 1 more' }).press('Enter')
+  await expect(review).toBeVisible()
+  expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).include('section[aria-labelledby="regional-governance-title"]').analyze()).violations).toEqual([])
+  await review.click()
+  await expect(page).toHaveURL(url => url.pathname === '/users' && url.searchParams.get('institution') === institution)
 })

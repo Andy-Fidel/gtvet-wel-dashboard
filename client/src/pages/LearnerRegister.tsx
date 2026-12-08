@@ -399,8 +399,17 @@ export default function LearnerRegister() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ learners: csvData }),
       })
+      if (res.status === 413) {
+        toast.error('The CSV file is too large.', {
+          description: 'Split it into smaller CSV files and upload them one at a time.',
+        })
+        return
+      }
+      if (!res.ok) {
+        const failure = await res.json().catch(() => null)
+        throw new Error(failure?.message || 'Bulk upload failed')
+      }
       const result = await res.json()
-      if (!res.ok) throw new Error(result.message || 'Bulk upload failed')
       setCsvResult(result)
       if (result.created > 0) {
         setRefreshKey(prev => prev + 1)

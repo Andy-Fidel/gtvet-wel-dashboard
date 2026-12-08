@@ -13952,7 +13952,7 @@ router.delete('/industry-partners/:id', requireRole('SuperAdmin'), async (req, r
 
 router.post('/industry-partners/:id/create-account', requireRole('SuperAdmin', 'RegionalAdmin'), async (req, res) => {
     try {
-        const partner = await IndustryPartner.findById(req.params.id);
+        const partner = await IndustryPartner.findOne({ _id: req.params.id, ...await partnerVisibilityFilter(req.user) });
         if (!partner) return res.status(404).json({ message: 'Partner not found' });
         if (!partner.contactEmail) return res.status(400).json({ message: 'Partner has no contact email' });
         if (!isMailerConfigured()) {

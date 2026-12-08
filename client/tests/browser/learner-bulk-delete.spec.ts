@@ -122,3 +122,25 @@ for (const role of ['HQStaff', 'RegionalAdmin']) {
     await expect(page.getByRole('button', { name: /Delete selected/ })).toHaveCount(0)
   })
 }
+
+test('an oversized learner CSV shows a clear error even when the server returns HTML', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/learners/bulk', route => route.fulfill({
+    status: 413,
+    contentType: 'text/html',
+    body: '<html><body>Payload Too Large</body></html>',
+  }))
+  await page.goto('/learners')
+  await page.locator('input[type="file"][accept=".csv"]').setInputFiles({
+    name: 'learners.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Last Name,First Name,Index Number,Program,Year\nMensah,Ama,QA-1,Electrical,Year 1\n'),
+  })
+  const upload = page.getByRole('button', { name: 'Upload 1 Learner(s)', exact: true })
+  await upload.click()
+  const error = page.getByRole('alertdialog', { name: 'Unable to complete action' })
+  await expect(error).toContainText('The CSV file is too large.')
+  await expect(error).toContainText('Split it into smaller CSV files')
+  await error.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(upload).toBeEnabled()
+})

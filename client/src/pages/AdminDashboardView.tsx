@@ -1,3 +1,4 @@
+import { RegionalUserGovernance } from '@/components/dashboard/RegionalUserGovernance'
 import { LearnerOversight } from '@/components/dashboard/LearnerOversight'
 import { ReportApprovalPipeline } from '@/components/dashboard/ReportApprovalPipeline'
 import { useMemo } from "react"
@@ -829,93 +830,7 @@ export function AdminDashboardView({
             </CardContent>
           </Card>
 
-          <Card className="bg-white border-gray-100 rounded-[2rem] shadow-xl overflow-hidden">
-            <CardHeader className="p-4 md:p-8 pb-4">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <CardTitle className="text-2xl font-black">Regional User Governance</CardTitle>
-                  <CardDescription className="text-base font-bold text-gray-400 mt-2">
-                    Role distribution, inactive accounts, orphaned institutions, and privileged-access anomalies in your region.
-                  </CardDescription>
-                </div>
-                <Button variant="outline" className="w-full rounded-xl border-gray-200 font-bold sm:w-auto" onClick={() => navigate('/users')}>
-                  Open Users
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-4 md:p-8 pt-2 space-y-5">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <button onClick={() => navigate('/users')} className="rounded-2xl bg-blue-50 p-4 text-left hover:bg-blue-100 transition-colors">
-                  <p className="text-xs font-black uppercase tracking-wider text-blue-500">Roles Tracked</p>
-                  <p className="text-3xl font-black text-blue-700 mt-2">{adminData.userGovernance?.roleBreakdown?.length || 0}</p>
-                </button>
-                <button onClick={() => navigate('/users?status=Inactive')} className="rounded-2xl bg-red-50 p-4 text-left hover:bg-red-100 transition-colors">
-                  <p className="text-xs font-black uppercase tracking-wider text-red-500">Inactive Users</p>
-                  <p className="text-3xl font-black text-red-700 mt-2">{adminData.userGovernance?.inactiveUsers || 0}</p>
-                </button>
-                <button onClick={() => navigate('/users?governance=password-reset-pending')} className="rounded-2xl bg-amber-50 p-4 text-left hover:bg-amber-100 transition-colors">
-                  <p className="text-xs font-black uppercase tracking-wider text-amber-500">Password Resets Pending</p>
-                  <p className="text-3xl font-black text-amber-700 mt-2">{adminData.userGovernance?.pendingPasswordResets || 0}</p>
-                </button>
-                <button onClick={() => navigate('/users?governance=orphaned-institutions&role=Admin&status=Active')} className="rounded-2xl bg-purple-50 p-4 text-left hover:bg-purple-100 transition-colors">
-                  <p className="text-xs font-black uppercase tracking-wider text-purple-500">Orphaned Institutions</p>
-                  <p className="text-3xl font-black text-purple-700 mt-2">{adminData.userGovernance?.institutionsWithoutActiveAdmins?.length || 0}</p>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                <div className="rounded-2xl bg-gray-50 border border-gray-100 p-5">
-                  <p className="text-sm font-black text-gray-900 mb-4">Users by Role</p>
-                  <div className="space-y-3">
-                    {adminData.userGovernance?.roleBreakdown?.length ? adminData.userGovernance.roleBreakdown.map((item) => (
-                      <div key={item.role} className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-gray-600">{item.role}</span>
-                        <Badge className="bg-white text-gray-900 border border-gray-200">{item.count}</Badge>
-                      </div>
-                    )) : <p className="text-sm text-gray-500">No user data available.</p>}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl bg-gray-50 border border-gray-100 p-5">
-                  <p className="text-sm font-black text-gray-900 mb-4">Institutions Without Active Admins</p>
-                  <div className="space-y-3">
-                    {adminData.userGovernance?.institutionsWithoutActiveAdmins?.length ? adminData.userGovernance.institutionsWithoutActiveAdmins.map((institution) => (
-                      <div key={institution._id} className="rounded-xl bg-white border border-gray-100 p-3">
-                        <p className="font-bold text-gray-900 text-sm">{institution.name}</p>
-                        <p className="text-xs font-medium text-gray-500 mt-1">{institution.region} · {institution.code}</p>
-                      </div>
-                    )) : <p className="text-sm text-gray-500">Every institution currently has an active admin.</p>}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl bg-gray-50 border border-gray-100 p-5">
-                  <p className="text-sm font-black text-gray-900 mb-4">Privileged Access Anomalies</p>
-                  <div className="space-y-3">
-                    {adminData.userGovernance?.privilegedUserAnomalies?.length ? adminData.userGovernance.privilegedUserAnomalies.map((entry) => (
-                      <div key={entry.institution} className="rounded-xl bg-white border border-gray-100 p-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="font-bold text-gray-900 text-sm">{entry.institution}</p>
-                            <p className="text-xs font-medium text-gray-500 mt-1">
-                              {entry.activePrivilegedCount} active privileged users · {entry.adminCount} admins · {entry.managerCount} managers
-                            </p>
-                          </div>
-                          <Badge className="bg-red-100 text-red-700 border-0">Flagged</Badge>
-                        </div>
-                        <div className="flex flex-wrap gap-2 mt-3">
-                          {entry.reasons.map((reason) => (
-                            <Badge key={`${entry.institution}-${reason}`} className="bg-white text-red-700 border border-red-200">
-                              {reason}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )) : <p className="text-sm text-gray-500">No privileged-access anomalies detected.</p>}
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <RegionalUserGovernance governance={adminData.userGovernance} />
 
           <div className="grid gap-6 grid-cols-1 xl:grid-cols-2">
             <Card className="bg-white border-gray-100 rounded-[2rem] shadow-xl overflow-hidden">

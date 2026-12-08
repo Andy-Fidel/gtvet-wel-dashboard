@@ -1,4 +1,5 @@
 import releases from '../../src/data/releases.json' with { type: 'json' }
+import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Page } from '@playwright/test'
 
 const partnerId = '507f1f77bcf86cd799439011'
@@ -14,7 +15,7 @@ async function setup(page: Page, role: string, status: string) {
   }
   const writes: { path: string; body: Record<string, unknown> }[] = []
   await page.route('**/api/**', async route => {
-    const path = new URL(route.request().url()).pathname
+    const { pathname: path, searchParams } = new URL(route.request().url())
     if (route.request().method() === 'PUT' || route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as Record<string, unknown>
       writes.push({ path, body })
@@ -24,7 +25,13 @@ async function setup(page: Page, role: string, status: string) {
     }
     if (path === '/api/auth/me') return route.fulfill({ json: { _id: 'qa-user', role, name: 'QA reviewer', email: 'qa@example.test', status: 'Active', institution: 'QA', region: 'Ashanti', hqScopeType: 'National' } })
     if (path === '/api/auth/csrf') return route.fulfill({ json: { csrfToken: 'qa-csrf' } })
-    if (path === '/api/industry-partners') return route.fulfill({ json: { items: [partner], total: 1, totalPages: 1, summary: { total: 1, pending: status === 'PendingHQApproval' ? 1 : 0, approved: status === 'Approved' ? 1 : 0, rejected: status === 'Rejected' ? 1 : 0 } } })
+    if (path === '/api/industry-partners') {
+      const approval = searchParams.get('approvalStatus')
+      const search = searchParams.get('q')?.toLowerCase()
+      const matches = (!approval || approval === partner.approvalStatus) && (!search || partner.name.toLowerCase().includes(search))
+      return route.fulfill({ json: { items: matches ? [partner] : [], total: Number(matches), totalPages: Number(matches), summary: { total: 1, pending: status === 'PendingHQApproval' ? 1 : 0, approved: status === 'Approved' ? 1 : 0, rejected: status === 'Rejected' ? 1 : 0 } } })
+    }
+    if (path === '/api/industry-partners/search') return route.fulfill({ json: [partner] })
     if (path === '/api/partner-change-requests') return route.fulfill({ json: { items: [], total: 0 } })
     if (path === '/api/hq/partner-insights') return route.fulfill({ json: { summary: {}, regions: [], sectors: [], placements: [], requests: [] } })
     if (path === '/api/my-institution') return route.fulfill({ json: { name: 'QA', programs: [] } })
@@ -77,4 +84,44 @@ test('regional corrections use the HQ queue instead of editing approved details'
   await expect.poll(() => writes.length).toBe(1)
   expect(writes[0].path).toBe(`/api/industry-partners/${partnerId}/change-requests`)
   expect(writes[0].body).toMatchObject({ proposed: { contactPhone: '0240000000' }, reason: 'Confirmed contact phone with employer' })
+})
+
+test('regional partner directory filters across the region and separates change requests on mobile', async ({ page }) => {
+  await setup(page, 'RegionalAdmin', 'Approved')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/industry-partners')
+  const directory = page.getByRole('tabpanel', { name: 'Partner directory' })
+  const changes = page.getByRole('tab', { name: 'Change requests' })
+  const card = directory.getByRole('article', { name: 'QA workplace' })
+  await expect(card.getByText('HQ approved', { exact: true })).toBeVisible()
+  await expect(card.getByText('Active', { exact: true })).toBeVisible()
+  await expect(card.getByText('0 of 10 slots used')).toBeVisible()
+  await expect(card.getByText('A contact email is needed to create portal access.')).toBeVisible()
+  await card.locator('summary').press('Enter')
+  await expect(card.getByText('Location evidence pending')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Partner change requests' })).toBeHidden()
+  const search = directory.getByRole('searchbox', { name: 'Search partners' })
+  const requested = page.waitForRequest(req => {
+    const url = new URL(req.url())
+    return url.pathname === '/api/industry-partners' && url.searchParams.get('q') === 'workplace'
+  })
+  await search.fill('workplace')
+  expect(new URL((await requested).url()).searchParams.get('includeAll')).toBe('1')
+  await directory.getByRole('combobox', { name: 'HQ approval' }).selectOption('Rejected')
+  await expect(directory.getByRole('heading', { name: 'No partners found' })).toBeVisible()
+  await changes.click()
+  await expect(page.getByRole('region', { name: 'Partner change requests' })).toBeVisible()
+  await expect(directory).toBeHidden()
+  await page.getByRole('tab', { name: 'Partner directory' }).click()
+  await expect(search).toHaveValue('workplace')
+  await directory.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(card).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  expect((await new AxeBuilder({ page }).include('[role="tabpanel"][data-state="active"]').analyze()).violations).toEqual([])
+  await page.getByRole('button', { name: 'Add Partner', exact: true }).click()
+  const duplicateSearch = page.getByRole('dialog', { name: 'Search Industry Partners' })
+  await duplicateSearch.getByRole('textbox').fill('QA')
+  await expect(duplicateSearch.getByText('QA workplace')).toBeVisible()
+  await expect(duplicateSearch.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0)
+  await expect(duplicateSearch.getByRole('button', { name: 'Register New Partner' })).toBeEnabled()
 })

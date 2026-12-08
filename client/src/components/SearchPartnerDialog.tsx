@@ -19,7 +19,8 @@ export function SearchPartnerDialog({ open, onOpenChange, onLinkSuccess, onRegis
   const [results, setResults] = useState<IndustryPartner[]>([])
   const [loading, setLoading] = useState(false)
   const [linkingId, setLinkingId] = useState<string | null>(null)
-  const { authFetch } = useAuth()
+  const { authFetch, user } = useAuth()
+  const regionalOffice = user?.role === 'RegionalAdmin'
   const isApprovedPartner = (partner: IndustryPartner) => !partner.approvalStatus || partner.approvalStatus === "Approved"
 
   useEffect(() => {
@@ -119,14 +120,14 @@ export function SearchPartnerDialog({ open, onOpenChange, onLinkSuccess, onRegis
                         )}
                       </div>
                     </div>
-                    <Button 
+                    {!regionalOffice && <Button
                       onClick={() => handleLink(partner._id)}
                       disabled={linkingId === partner._id || !isApprovedPartner(partner) || partner.status !== "Active"}
                       className="bg-[#FFB800]/10 text-amber-700 hover:bg-[#FFB800] hover:text-gray-900 rounded-xl font-bold transition-colors"
                     >
                       {linkingId === partner._id ? <Loader2 className="h-4 w-4 animate-spin" /> : <LinkIcon className="h-4 w-4 mr-2" />}
                       {partner.approvalStatus === "PendingHQApproval" ? "Pending" : partner.approvalStatus === "Rejected" ? "Rejected" : "Link"}
-                    </Button>
+                    </Button>}
                   </div>
                 ))
               ) : query.trim().length > 0 ? (

@@ -1,5 +1,58 @@
 [
   {
+    "id": "2026-12-08-regional-industry-partners",
+    "date": "2026-12-08",
+    "title": "Find and review industry partners in your region",
+    "summary": "The Regional Industry Partners page now has a searchable directory and a separate change-request queue.",
+    "changes": [
+      {
+        "kind": "Improved",
+        "title": "Find partners by name or approval status",
+        "body": "Search across your region or filter by HQ approval. Partner cards show whether a partner is active, how many slots are reported as used, and which actions are available.",
+        "audience": "Regional teams",
+        "roles": ["RegionalAdmin"],
+        "action": { "label": "Open Industry Partners", "path": "/industry-partners" }
+      }
+    ]
+  },
+  {
+    "id": "2026-12-08-regional-governance-card",
+    "date": "2026-12-08",
+    "title": "Review user access from the Regional Dashboard",
+    "summary": "Regional User Governance puts administrator coverage gaps and privileged access flags first.",
+    "changes": [
+      {
+        "kind": "Improved",
+        "title": "Review flagged institutions directly",
+        "body": "Open a flagged institution’s users from the dashboard. Expand longer lists when needed and use the account totals to open inactive accounts or pending password setup.",
+        "audience": "Regional teams",
+        "roles": ["RegionalAdmin"]
+      }
+    ]
+  },
+  {
+    "id": "2026-12-08-add-user-password-visibility",
+    "date": "2026-12-08",
+    "title": "Check a password before creating a user",
+    "summary": "The Add User form can show or hide the password you enter.",
+    "changes": [
+      {
+        "kind": "Improved",
+        "title": "Show or hide the new user's password",
+        "body": "Use the eye button in Add User to check the password before saving. The field starts hidden each time you open the form.",
+        "audience": "User administrators",
+        "roles": ["SuperAdmin", "RegionalAdmin", "Admin"]
+      },
+      {
+        "kind": "Fixed",
+        "title": "Clearer message when a learner CSV is too large",
+        "body": "If your learner upload exceeds the server limit, the portal tells you the file is too large and asks you to split it into smaller CSV files.",
+        "audience": "Institution teams",
+        "roles": ["Admin", "Manager", "Staff"]
+      }
+    ]
+  },
+  {
     "id": "2026-11-21-hq-partner-trade-filter",
     "date": "2026-11-21",
     "title": "Filter partners by trade area or programme",
