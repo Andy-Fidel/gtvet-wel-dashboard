@@ -4,7 +4,7 @@ import releases from '../../src/data/releases.json' with { type: 'json' }
 const learnerId = '507f1f77bcf86cd799439011'
 const batchId = '507f1f77bcf86cd799439012'
 const learner = { _id: learnerId, name: 'Ama Mensah', firstName: 'Ama', lastName: 'Mensah', program: 'Electrical', year: 'Year 1', trackingId: 'WEL-001', institution: 'QA Institute', status: 'Placed' }
-const placement = { _id: '507f1f77bcf86cd799439013', learner, companyName: 'QA Engineering', status: 'Active', createdAt: '2026-10-31T14:35:00.000Z', startDate: '2026-11-05', endDate: '2026-12-05', location: 'Accra', supervisorName: 'QA Supervisor' }
+const placement = { institution: 'QA Institute', placementRegion: 'Greater Accra', _id: '507f1f77bcf86cd799439013', learner, companyName: 'QA Engineering', status: 'Active', createdAt: '2026-10-31T14:35:00.000Z', startDate: '2026-11-05', endDate: '2026-12-05', location: 'Accra', supervisorName: 'QA Supervisor' }
 
 async function setup(page: Page, role: string, date: string | null = placement.createdAt, activated = true) {
   await page.addInitScript(latest => {
@@ -86,4 +86,23 @@ test('HQ users can see initiation in the placements register', async ({ page }) 
   await page.goto('/placements')
   await expect(page.getByRole('columnheader', { name: 'Placement initiated' })).toBeVisible()
   await expect(page.locator('time').filter({ visible: true })).toHaveText('31 Oct 2026, 14:35 UTC')
+})
+
+test('cross-region delegation shows manager phones before and after selection', async ({ page }) => {
+  await setup(page, 'Manager')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('**/api/placements/*/delegate-candidates', route => route.fulfill({ json: [
+    { _id: 'manager', name: 'Receiving Manager', institution: 'Receiving Institute', role: 'Manager', phone: '0240000000' },
+    { _id: 'missing', name: 'Manager Without Phone', institution: 'Other Institute', role: 'Manager' },
+  ] }))
+  await page.goto('/placements')
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Assign Delegate' }).click()
+  const candidates = page.getByRole('dialog', { name: 'Assign Cross-Region Delegate' })
+  const manager = candidates.getByRole('button', { name: /Receiving Manager/ })
+  await expect(manager).toContainText('Phone: 0240000000')
+  await expect(candidates.getByRole('button', { name: /Manager Without Phone/ })).toContainText('Phone: Not recorded')
+  await manager.click()
+  const confirmation = page.getByRole('dialog', { name: 'Confirm Cross-Region Delegate' })
+  await expect(confirmation.getByText('Phone: 0240000000', { exact: true })).toBeVisible()
 })

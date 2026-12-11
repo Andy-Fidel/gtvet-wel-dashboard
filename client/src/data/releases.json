@@ -1,5 +1,20 @@
 [
   {
+    "id": "2026-12-11-cross-delegation-manager-phone",
+    "date": "2026-12-11",
+    "title": "See manager phone numbers during cross-region delegation",
+    "summary": "Manager phone numbers appear when selecting and confirming a cross-region delegate.",
+    "changes": [
+      {
+        "kind": "Improved",
+        "title": "Find a delegate manager’s phone number",
+        "body": "When assigning a cross-region delegate, check the manager’s saved phone number in the candidate list and assignment confirmation.",
+        "audience": "Institution administrators and managers",
+        "roles": ["Admin", "Manager"]
+      }
+    ]
+  },
+  {
     "id": "2026-12-08-regional-industry-partners",
     "date": "2026-12-08",
     "title": "Find and review industry partners in your region",

@@ -43,7 +43,13 @@ type DelegateUser = {
   name: string;
   role: string;
   institution: string;
+  phone?: string;
 };
+
+function DelegateManagerPhone({ delegate }: { delegate: DelegateUser }) {
+    if (delegate.role !== 'Manager') return null
+    return <p className="mt-1 break-words text-xs text-gray-700">Phone: {delegate.phone || 'Not recorded'}</p>
+}
 
 export type PlacementRequestData = {
   workflowVersion?: number;
@@ -1214,9 +1220,10 @@ export default function Placements() {
                                                 disabled={delegateSaving}
                                                 className="w-full text-left flex items-center justify-between p-3 rounded-xl hover:bg-indigo-50 transition-colors border border-transparent hover:border-indigo-200"
                                             >
-                                                <div>
+                                                <div className="min-w-0 pr-2">
                                                     <p className="font-bold text-sm text-gray-900">{u.name}</p>
                                                     <p className="text-xs text-gray-500">{u.institution} · {u.role}</p>
+                                                    <DelegateManagerPhone delegate={u} />
                                                 </div>
                                                 <Badge className="bg-indigo-100 text-indigo-700 border-indigo-200 text-[10px]">Select</Badge>
                                             </button>
@@ -1256,6 +1263,7 @@ export default function Placements() {
                                 <p className="text-xs font-black uppercase tracking-wider text-gray-500">Delegate</p>
                                 <p className="mt-1 font-semibold text-gray-900">{selectedDelegate.name}</p>
                                 <p className="text-xs text-gray-600">{selectedDelegate.institution} · {selectedDelegate.role}</p>
+                                <DelegateManagerPhone delegate={selectedDelegate} />
                             </div>
                         </div>
                         {delegatePlacement.delegate && delegatePlacement.delegate._id !== selectedDelegate._id && (

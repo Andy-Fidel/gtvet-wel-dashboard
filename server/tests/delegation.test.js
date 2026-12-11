@@ -63,11 +63,26 @@ test('delegate candidates require an owned placement and match region aliases', 
   t.mock.method(User, 'find', query => {
     assert.deepEqual(query.institution, { $in: ['Accra Technical Institute'] });
     assert.deepEqual(query.role, { $in: ['Admin', 'Manager', 'Staff'] });
-    return { select() { return this; }, sort: async () => [{ _id: 'candidate', name: 'Candidate' }] };
+    return {
+      select(projection) {
+        assert.equal(projection, '_id name role institution phone');
+        return this;
+      },
+      sort() { return this; },
+      lean: async () => [
+        { _id: 'manager', name: 'Candidate', role: 'Manager', phone: ' 0240000000 ' },
+        { _id: 'staff', name: 'Staff candidate', role: 'Staff', phone: '0240000001' },
+        { _id: 'no-phone', name: 'Manager without phone', role: 'Manager', phone: ' ' },
+      ],
+    };
   });
   const response = await call('/placements/:id/delegate-candidates', 'get', 'Manager', {}, placementId);
   assert.equal(response.statusCode, 200);
-  assert.equal(response.body[0].name, 'Candidate');
+  assert.deepEqual(response.body, [
+    { _id: 'manager', name: 'Candidate', role: 'Manager', phone: '0240000000' },
+    { _id: 'staff', name: 'Staff candidate', role: 'Staff' },
+    { _id: 'no-phone', name: 'Manager without phone', role: 'Manager' },
+  ]);
 });
 
 test('delegate candidate directory is unavailable to staff', async () => {

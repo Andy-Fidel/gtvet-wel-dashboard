@@ -10470,10 +10470,14 @@ router.get('/placements/:id/delegate-candidates', async (req, res) => {
             institution: { $in: institutionNames },
             status: 'Active',
         })
-            .select('_id name role institution')
-            .sort({ institution: 1, name: 1 });
+            .select('_id name role institution phone')
+            .sort({ institution: 1, name: 1 })
+            .lean();
 
-        res.json(users);
+        res.json(users.map(({ phone, ...candidate }) => ({
+            ...candidate,
+            ...(candidate.role === 'Manager' && phone?.trim() ? { phone: phone.trim() } : {}),
+        })));
     } catch (error) {
         console.error('Error fetching delegation candidates:', error);
         res.status(500).json({ message: 'Error fetching delegation candidates' });
