@@ -1,5 +1,19 @@
 [
   {
+    "id": "2026-12-11-placement-source-filter",
+    "date": "2026-12-11",
+    "title": "Filter placements by who found them",
+    "summary": "All Placements can show learner-found or institution-found placements.",
+    "changes": [
+      {
+        "kind": "Improved",
+        "title": "Filter by placement source",
+        "body": "In Placements Hub, open All Placements and select Learner Found or Institution Found. The filter works with search and status across all pages.",
+        "audience": "Placement teams"
+      }
+    ]
+  },
+  {
     "id": "2026-12-11-cross-delegation-manager-phone",
     "date": "2026-12-11",
     "title": "See manager phone numbers during cross-region delegation",

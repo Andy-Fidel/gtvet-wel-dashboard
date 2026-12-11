@@ -102,3 +102,44 @@ test('standalone placement lifecycle, permissions, capacity, duplicates and inte
     assert.equal((await IndustryPartner.findById(concurrentPartner)).usedSlots, 1);
   } finally { await mongoose.disconnect(); }
 });
+
+test('placement source filters before pagination and preserves search scope', { skip: process.env.PLACEMENT_MONGO_INTEGRATION !== '1' }, async () => {
+  await mongoose.connect(`mongodb://127.0.0.1:27030/placement_source_qa_${Date.now()}`, { autoIndex: false, serverSelectionTimeoutMS: 3000 });
+  try {
+    const id = () => new mongoose.Types.ObjectId();
+    const user = { _id: id(), role: 'Admin', institution: 'QA' };
+    const first = id(), second = id(), direct = id(), institutionRequest = id(), outside = id(), archived = id();
+    const row = (placementId, day, extra = {}) => ({
+      _id: placementId, institution: 'QA', companyName: 'Workshop (North)', status: 'Active',
+      startDate: new Date(Date.UTC(2026, 9, day)), ...extra,
+    });
+    await Placement.collection.insertMany([
+      row(first, 1), row(second, 2), row(direct, 5), row(institutionRequest, 4),
+      row(outside, 6, { institution: 'Other' }), row(archived, 7, { archivedAt: new Date() }),
+    ]);
+    await PlacementRequest.collection.insertMany([
+      { institution: 'QA', sourceType: 'LearnerFound', status: 'Converted', convertedPlacementIds: [first, second, archived], archivedAt: new Date() },
+      { institution: 'Other', sourceType: 'LearnerFound', status: 'Converted', convertedPlacementIds: [outside] },
+      { institution: 'QA', sourceType: 'InstitutionFound', status: 'Converted', convertedPlacementIds: [institutionRequest] },
+    ]);
+    const handler = router.stack.find(layer => layer.route?.path === '/placements' && layer.route.methods.get).route.stack.at(-1).handle;
+    const list = async (sourceType, page) => {
+      const res = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+      await handler({ user, query: { sourceType, page: String(page), pageSize: '1', status: 'Active', search: 'Workshop (North)' } }, res);
+      return res;
+    };
+    for (const [source, expected] of [['LearnerFound', [second, first]], ['InstitutionFound', [direct, institutionRequest]]]) {
+      for (const page of [1, 2]) {
+        const result = await list(source, page);
+        assert.equal(result.code, 200);
+        assert.equal(result.body.total, 2);
+        assert.equal(result.body.totalPages, 2);
+        assert.deepEqual(result.body.items.map(placement => String(placement._id)), [String(expected[page - 1])]);
+      }
+    }
+    assert.equal((await list('Unknown', 1)).code, 400);
+  } finally {
+    await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+  }
+});

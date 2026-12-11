@@ -106,3 +106,24 @@ test('cross-region delegation shows manager phones before and after selection', 
   const confirmation = page.getByRole('dialog', { name: 'Confirm Cross-Region Delegate' })
   await expect(confirmation.getByText('Phone: 0240000000', { exact: true })).toBeVisible()
 })
+
+test('All Placements sends the source filter to the server and clears it from empty results', async ({ page }) => {
+  await setup(page, 'Admin')
+  await page.route('**/api/placements?*', route => {
+    const source = new URL(route.request().url()).searchParams.get('sourceType')
+    const items = source === 'LearnerFound' ? [] : [placement]
+    return route.fulfill({ json: { items, total: items.length, totalPages: items.length, page: 1 } })
+  })
+  await page.goto('/placements')
+  const tab = page.getByRole('tabpanel', { name: 'All Placements' })
+  const filter = tab.getByRole('combobox', { name: 'Placement source' })
+  await expect(tab.getByText(placement.companyName, { exact: true }).filter({ visible: true })).toBeVisible()
+  await filter.selectOption('LearnerFound')
+  await expect(tab.getByRole('heading', { name: 'No placements match your filters' })).toBeVisible()
+  await tab.getByRole('button', { name: 'Clear Filters' }).click()
+  await expect(filter).toHaveValue('')
+  await expect(tab.getByText(placement.companyName, { exact: true }).filter({ visible: true })).toBeVisible()
+  const request = page.waitForRequest(req => new URL(req.url()).searchParams.get('sourceType') === 'InstitutionFound')
+  await filter.selectOption('InstitutionFound')
+  expect(new URL((await request).url()).searchParams.get('page')).toBe('1')
+})

@@ -9442,6 +9442,10 @@ router.get('/placements/export', async (req, res) => {
 
 router.get('/placements', async (req, res) => {
   try {
+    const { sourceType } = req.query;
+    if (sourceType !== undefined && !['LearnerFound', 'InstitutionFound'].includes(sourceType)) {
+      return res.status(400).json({ message: 'Select a valid placement source.' });
+    }
     const filter = await getPlacementScope(req.user);
     filter.archivedAt = null;
     const parsedPage = Number.parseInt(String(req.query.page || ''), 10);
@@ -9470,9 +9474,18 @@ router.get('/placements', async (req, res) => {
       filter.status = req.query.status;
     }
 
+    if (sourceType) {
+      // Conversion (including transfers from an approved learner lead) records the exact placement IDs.
+      // Direct placements have no originating request and belong to the institution-found workflow.
+      const learnerFoundIds = await PlacementRequest.distinct('convertedPlacementIds', { sourceType: 'LearnerFound' });
+      filter.$and = [...(filter.$and || []), {
+        _id: sourceType === 'LearnerFound' ? { $in: learnerFoundIds } : { $nin: learnerFoundIds },
+      }];
+    }
+
     // Search filter — match learner name/trackingId or company name
     if (req.query.search && typeof req.query.search === 'string' && req.query.search.trim()) {
-      const searchRegex = new RegExp(req.query.search.trim(), 'i');
+      const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
       const matchingLearnerIds = await Learner.find({
         $or: [
           { firstName: searchRegex },
@@ -9484,11 +9497,11 @@ router.get('/placements', async (req, res) => {
 
       const learnerIdList = matchingLearnerIds.map((l) => l._id);
 
-      filter.$or = [
+      filter.$and = [...(filter.$and || []), { $or: [
         { companyName: searchRegex },
         { location: searchRegex },
         ...(learnerIdList.length > 0 ? [{ learner: { $in: learnerIdList } }] : []),
-      ];
+      ] }];
     }
 
     const placementsQuery = Placement.find(filter)

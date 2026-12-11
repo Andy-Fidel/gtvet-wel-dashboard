@@ -158,8 +158,10 @@ export default function Placements() {
     const [searchQuery, setSearchQuery] = useState(() => searchParams.get("search") || "")
     const [debouncedSearch, setDebouncedSearch] = useState(() => searchParams.get("search") || "")
     const [statusFilter, setStatusFilter] = useState<'' | 'Active' | 'Completed' | 'Terminated'>(() => ['Active', 'Completed', 'Terminated'].includes(searchParams.get('status') || '') ? searchParams.get('status') as 'Active' | 'Completed' | 'Terminated' : '')
+    const [sourceFilter, setSourceFilter] = useState('')
     const exceptionFilter = searchParams.get('exception') || ''
     const [missingCoordinates, setMissingCoordinates] = useState(false)
+    const hasPlacementFilters = Boolean(debouncedSearch || statusFilter || sourceFilter || missingCoordinates)
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
     // Confirmation dialog state (replaces window.confirm)
@@ -261,6 +263,7 @@ export default function Placements() {
             return
         }
 
+        const controller = new AbortController()
         const fetchData = async () => {
             setLoading(true)
             setDelegatedLoading(true)
@@ -271,13 +274,14 @@ export default function Placements() {
                 })
                 if (debouncedSearch) placementParams.set('search', debouncedSearch)
                 if (statusFilter) placementParams.set('status', statusFilter)
+                if (sourceFilter) placementParams.set('sourceType', sourceFilter)
                 if (missingCoordinates) placementParams.set('missingCoordinates', '1')
                 if (exceptionFilter) placementParams.set('exception', exceptionFilter)
 
                 const [placementsRes, requestsRes, delegatedRes] = await Promise.all([
-                    authFetch(`/api/placements?${placementParams.toString()}`),
-                    authFetch('/api/placement-requests'),
-                    authFetch('/api/placements/delegated-to-me'),
+                    authFetch(`/api/placements?${placementParams.toString()}`, { signal: controller.signal }),
+                    authFetch('/api/placement-requests', { signal: controller.signal }),
+                    authFetch('/api/placements/delegated-to-me', { signal: controller.signal }),
                 ])
                 const [placementsData, requestsData, delegatedDataPayload] = await Promise.all([
                     placementsRes.json().catch(() => null),
@@ -285,6 +289,7 @@ export default function Placements() {
                     ,
                     delegatedRes.json().catch(() => null)
                 ])
+                if (controller.signal.aborted) return
 
                 if (!placementsRes.ok) {
                     throw new Error(
@@ -311,6 +316,7 @@ export default function Placements() {
                 setPlacementsTotalPages(typeof placementsPayload?.totalPages === "number" ? placementsPayload.totalPages : 0)
                 setRequests(Array.isArray(requestsData) ? requestsData : [])
             } catch (err) {
+                if (controller.signal.aborted) return
                 console.error(err)
                 setData([])
                 setDelegatedData([])
@@ -319,12 +325,15 @@ export default function Placements() {
                 setPlacementsTotalPages(0)
                 toast.error(err instanceof Error ? err.message : "Failed to load placement data")
             } finally {
-                setLoading(false)
-                setDelegatedLoading(false)
+                if (!controller.signal.aborted) {
+                    setLoading(false)
+                    setDelegatedLoading(false)
+                }
             }
         }
         fetchData()
-    }, [refreshKey, authFetch, authLoading, user, placementsPage, placementsPageSize, debouncedSearch, statusFilter, missingCoordinates, exceptionFilter])
+        return () => controller.abort()
+    }, [refreshKey, authFetch, authLoading, user, placementsPage, placementsPageSize, debouncedSearch, statusFilter, sourceFilter, missingCoordinates, exceptionFilter])
 
     const handleEditSuccess = () => {
         setEditOpen(false)
@@ -783,6 +792,16 @@ export default function Placements() {
                                     </button>
                                 )}
                             </div>
+                            <select
+                                aria-label="Placement source"
+                                className="h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 md:w-auto"
+                                value={sourceFilter}
+                                onChange={event => { setSourceFilter(event.target.value); setPlacementsPage(1) }}
+                            >
+                                <option value="">All placement sources</option>
+                                <option value="LearnerFound">Learner Found</option>
+                                <option value="InstitutionFound">Institution Found</option>
+                            </select>
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 <Button aria-pressed={missingCoordinates} variant={missingCoordinates ? 'default' : 'outline'} onClick={() => setMissingCoordinates(value => !value)}>Missing workplace GPS</Button>
                                 {([
@@ -868,18 +887,18 @@ export default function Placements() {
                                 <div className="p-16 text-center">
                                     <ClipboardList className="mx-auto h-14 w-14 text-gray-300" />
                                     <h3 className="mt-4 text-xl font-black text-gray-500 tracking-tight">
-                                        {debouncedSearch || statusFilter ? 'No placements match your search' : 'No placements yet'}
+                                        {hasPlacementFilters ? 'No placements match your filters' : 'No placements yet'}
                                     </h3>
                                     <p className="mt-2 text-sm font-medium text-gray-400">
-                                        {debouncedSearch || statusFilter
+                                        {hasPlacementFilters
                                             ? 'Try adjusting your search terms or clearing the filters.'
                                             : 'Create your first placement using the "New Placement" button above.'}
                                     </p>
-                                    {(debouncedSearch || statusFilter) && (
+                                    {hasPlacementFilters && (
                                         <Button
                                             variant="outline"
                                             className="mt-4 rounded-xl"
-                                            onClick={() => { setSearchQuery(''); setStatusFilter('') }}
+                                            onClick={() => { setSearchQuery(''); setStatusFilter(''); setSourceFilter(''); setMissingCoordinates(false); setPlacementsPage(1) }}
                                         >
                                             Clear Filters
                                         </Button>
